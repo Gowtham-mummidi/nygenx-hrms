@@ -1,4 +1,14 @@
+[build]
+  base = "hrms-app"
+  command = "npm run build"
+  publish = "dist"
+
 [[redirects]]
   from = "/login.html"
   to = "/"
   status = 301
+
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200

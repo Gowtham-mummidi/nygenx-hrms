@@ -1,18 +1,23 @@
 import path from 'path'
 import tls from 'tls'
 import react from '@vitejs/plugin-react'
-import { defineConfig, type Plugin } from 'vite'
+import { defineConfig, loadEnv, type Plugin } from 'vite'
 
 function smtpDevPlugin(): Plugin {
+  const env = loadEnv('development', __dirname, '')
   const SMTP_CONFIG = {
-    host: process.env.SMTP_HOST || 'kindle.herosite.pro',
-    port: parseInt(process.env.SMTP_PORT || '465'),
-    user: process.env.SMTP_USER || 'hr@oklut.com',
-    pass: process.env.SMTP_PASS || 'Hr@oklut25$',
-    fromName: 'OKLUT Human Resources',
+    host: env.SMTP_HOST || process.env.SMTP_HOST || 'smtp.resend.com',
+    port: parseInt(env.SMTP_PORT || process.env.SMTP_PORT || '465'),
+    user: env.SMTP_USER || process.env.SMTP_USER || 'resend',
+    pass: env.SMTP_PASS || process.env.SMTP_PASS || '',
+    from: env.SMTP_FROM || process.env.SMTP_FROM || 'onboarding@resend.dev',
+    fromName: env.SMTP_FROM_NAME || process.env.SMTP_FROM_NAME || 'NYGENX Human Resources',
   }
 
   function sendEmailTls({ to, subject, html }: { to: string; subject: string; html: string }) {
+    if (!SMTP_CONFIG.pass) {
+      return Promise.reject(new Error('SMTP_PASS is not configured in hrms-app/.env'))
+    }
     return new Promise((resolve, reject) => {
       const socket = tls.connect(SMTP_CONFIG.port, SMTP_CONFIG.host, { rejectUnauthorized: false }, () => {
         console.log(`[Vite-SMTP] Connected to ${SMTP_CONFIG.host}:${SMTP_CONFIG.port} for ${to}`)
@@ -28,6 +33,7 @@ function smtpDevPlugin(): Plugin {
         buffer = lines.pop() || ''
         for (const line of lines) {
           if (!line) continue
+          if (/^\d{3}-/.test(line)) continue
           if (line.startsWith('220') && step === 0) {
             step = 1; socket.write('EHLO localhost\r\n')
           } else if (line.startsWith('250') && step === 1) {
@@ -37,7 +43,7 @@ function smtpDevPlugin(): Plugin {
           } else if (line.startsWith('334') && step === 3) {
             step = 4; socket.write(Buffer.from(SMTP_CONFIG.pass).toString('base64') + '\r\n')
           } else if (line.startsWith('235') && step === 4) {
-            step = 5; socket.write(`MAIL FROM:<${SMTP_CONFIG.user}>\r\n`)
+            step = 5; socket.write(`MAIL FROM:<${SMTP_CONFIG.from}>\r\n`)
           } else if (line.startsWith('250') && step === 5) {
             step = 6; socket.write(`RCPT TO:<${to}>\r\n`)
           } else if (line.startsWith('250') && step === 6) {
@@ -45,7 +51,7 @@ function smtpDevPlugin(): Plugin {
           } else if (line.startsWith('354') && step === 7) {
             step = 8
             const message = [
-              `From: "${SMTP_CONFIG.fromName}" <${SMTP_CONFIG.user}>`,
+              `From: "${SMTP_CONFIG.fromName}" <${SMTP_CONFIG.from}>`,
               `To: <${to}>`,
               `Subject: ${subject}`,
               `MIME-Version: 1.0`,
@@ -122,8 +128,8 @@ function smtpDevPlugin(): Plugin {
       // 2. Background queue poller for pending emails in Supabase audit_logs
       const pollPending = async () => {
         try {
-          const supabaseUrl = process.env.VITE_SUPABASE_URL || 'https://qwygpcovmlobcmwcptvz.supabase.co'
-          const supabaseKey = process.env.VITE_SUPABASE_ANON_KEY || 'sb_publishable_gAOufq0KVS9ugonSUIC8cA_i5DAtaII'
+          const supabaseUrl = env.VITE_SUPABASE_URL || process.env.VITE_SUPABASE_URL || 'https://wmcayyxmdluvpuwadphv.supabase.co'
+          const supabaseKey = env.VITE_SUPABASE_ANON_KEY || process.env.VITE_SUPABASE_ANON_KEY || 'sb_publishable_NCXKqnblLnS-BZ9KOT5K-w_A0IsrMw1'
           const res = await fetch(`${supabaseUrl}/rest/v1/audit_logs?action=eq.EMAIL_PENDING&select=id,details,created_at&order=created_at.asc&limit=10`, {
             headers: {
               'apikey': supabaseKey,
@@ -190,7 +196,7 @@ function smtpDevPlugin(): Plugin {
 
 export default defineConfig({
   plugins: [react(), smtpDevPlugin()],
-  base: '/nygenx-hrms/',
+  base: process.env.VITE_BASE_PATH || '/',
   resolve: {
     alias: {
       '@': path.resolve(__dirname, './src'),

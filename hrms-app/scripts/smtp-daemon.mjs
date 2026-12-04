@@ -4,82 +4,20 @@
  * After successful delivery, updates the row to EMAIL_SENT to prevent re-delivery.
  */
 
-import tls from 'tls'
 import { createClient } from '@supabase/supabase-js'
+import { getSmtpConfig, loadLocalEnv, sendEmailViaSmtp } from './smtp-client.mjs'
 
-const SUPABASE_URL = process.env.VITE_SUPABASE_URL || 'https://qwygpcovmlobcmwcptvz.supabase.co'
-const SUPABASE_KEY = process.env.VITE_SUPABASE_ANON_KEY || 'sb_publishable_gAOufq0KVS9ugonSUIC8cA_i5DAtaII'
+loadLocalEnv()
 
-const SMTP_CONFIG = {
-  host: process.env.SMTP_HOST || 'kindle.herosite.pro',
-  port: parseInt(process.env.SMTP_PORT || '465'),
-  user: process.env.SMTP_USER || 'hr@nygenx.com',
-  pass: process.env.SMTP_PASS || 'Hr@oklut25$',
-  fromName: 'NYGENX Human Resources',
-}
+const SUPABASE_URL = process.env.VITE_SUPABASE_URL || 'https://wmcayyxmdluvpuwadphv.supabase.co'
+const SUPABASE_KEY = process.env.VITE_SUPABASE_ANON_KEY || 'sb_publishable_NCXKqnblLnS-BZ9KOT5K-w_A0IsrMw1'
+
+const SMTP_CONFIG = getSmtpConfig()
 
 const POLL_INTERVAL_MS = 15000
 const MAX_RETRIES = 3
 
 const supabase = createClient(SUPABASE_URL, SUPABASE_KEY)
-
-function sendEmailTls({ to, subject, html }) {
-  return new Promise((resolve, reject) => {
-    const socket = tls.connect(SMTP_CONFIG.port, SMTP_CONFIG.host, { rejectUnauthorized: false }, () => {
-      console.log(`[SMTP] Connected to ${SMTP_CONFIG.host}:${SMTP_CONFIG.port}`)
-    })
-
-    let step = 0
-    let buffer = ''
-    socket.setEncoding('utf8')
-
-    socket.on('data', (data) => {
-      buffer += data
-      const lines = buffer.split('\r\n')
-      buffer = lines.pop()
-      for (const line of lines) {
-        if (!line) continue
-        if (line.startsWith('220') && step === 0) {
-          step = 1; socket.write('EHLO localhost\r\n')
-        } else if (line.startsWith('250') && step === 1) {
-          step = 2; socket.write('AUTH LOGIN\r\n')
-        } else if (line.startsWith('334') && step === 2) {
-          step = 3; socket.write(Buffer.from(SMTP_CONFIG.user).toString('base64') + '\r\n')
-        } else if (line.startsWith('334') && step === 3) {
-          step = 4; socket.write(Buffer.from(SMTP_CONFIG.pass).toString('base64') + '\r\n')
-        } else if (line.startsWith('235') && step === 4) {
-          step = 5; socket.write(`MAIL FROM:<${SMTP_CONFIG.user}>\r\n`)
-        } else if (line.startsWith('250') && step === 5) {
-          step = 6; socket.write(`RCPT TO:<${to}>\r\n`)
-        } else if (line.startsWith('250') && step === 6) {
-          step = 7; socket.write('DATA\r\n')
-        } else if (line.startsWith('354') && step === 7) {
-          step = 8
-          const message = [
-            `From: "${SMTP_CONFIG.fromName}" <${SMTP_CONFIG.user}>`,
-            `To: <${to}>`,
-            `Subject: ${subject}`,
-            `MIME-Version: 1.0`,
-            `Content-Type: text/html; charset=utf-8`,
-            ``,
-            html,
-            `\r\n.\r\n`
-          ].join('\r\n')
-          socket.write(message)
-        } else if (line.startsWith('250') && step === 8) {
-          step = 9; socket.write('QUIT\r\n')
-        } else if (line.startsWith('221') && step === 9) {
-          socket.end(); resolve({ success: true })
-        } else if (line.startsWith('5') || line.startsWith('4')) {
-          socket.end(); reject(new Error('SMTP Error: ' + line.trim()))
-        }
-      }
-    })
-
-    socket.on('error', (err) => { socket.destroy(); reject(err) })
-    socket.setTimeout(30000, () => { socket.destroy(); reject(new Error('SMTP timeout')) })
-  })
-}
 
 async function processPendingEmails() {
   const { data: pending, error } = await supabase
@@ -112,7 +50,7 @@ async function processPendingEmails() {
 
     console.log(`[MAILER] Dispatching email to: ${to} (Ref: ${refId || 'N/A'})...`)
     try {
-      await sendEmailTls({ to, subject, html })
+      await sendEmailViaSmtp({ to, subject, html })
       await supabase.from('audit_logs').update({
         action: 'EMAIL_SENT',
         details: { ...details, delivered_at: new Date().toISOString() },
@@ -131,7 +69,7 @@ async function processPendingEmails() {
 
 async function main() {
   console.log('[MAILER] NYGENX SMTP Daemon started')
-  console.log(`[MAILER] SMTP: ${SMTP_CONFIG.user}@${SMTP_CONFIG.host}:${SMTP_CONFIG.port}`)
+  console.log(`[MAILER] SMTP: ${SMTP_CONFIG.user}@${SMTP_CONFIG.host}:${SMTP_CONFIG.port} (from: ${SMTP_CONFIG.from})`)
   console.log(`[MAILER] Poll interval: ${POLL_INTERVAL_MS / 1000}s | Max retries: ${MAX_RETRIES}`)
   await processPendingEmails()
   setInterval(processPendingEmails, POLL_INTERVAL_MS)

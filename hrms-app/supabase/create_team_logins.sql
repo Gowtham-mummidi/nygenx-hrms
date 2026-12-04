@@ -48,6 +48,9 @@ create table if not exists public.users (
   updated_at  timestamp with time zone default now()
 );
 
+-- Ensure updated_at exists if public.users was created by full_master_db_sync.sql
+alter table public.users add column if not exists updated_at timestamp with time zone default now();
+
 -- -----------------------------------------------------------------------------
 -- 3. Ensure Departments & Designations Exist
 -- -----------------------------------------------------------------------------
@@ -227,9 +230,9 @@ begin
       where lower(email) = lower(account.email);
     else
       insert into public.users (
-        auth_id, email, role_id, employee_id, status, created_at, updated_at
+        id, auth_id, email, role_id, employee_id, status, created_at, updated_at
       ) values (
-        v_user_id, lower(account.email), v_role_id, v_emp_id, 'Active', now(), now()
+        v_user_id, v_user_id, lower(account.email), v_role_id, v_emp_id, 'Active', now(), now()
       );
     end if;
 
