@@ -38,7 +38,7 @@ async function fetchProfile(userId: string): Promise<{ user: UserProfile | null;
     const d = (desig || '').toLowerCase()
     const dp = (dept || '').toLowerCase()
     if (e.startsWith('admin@') || e === 'ceo@nygenx.com' || e === 'ceo@oklut.com' || e === 'nygenx@nygenx.com' || e === 'manogna@nygenx.com' || d.includes('ceo') || d === 'admin') return 'Admin'
-    if (e.startsWith('hr@') || e.startsWith('hrinfo@') || e.includes('hr') || d.includes('hr') || d.includes('human resource') || dp.includes('hr')) return 'HR'
+    if (e.startsWith('hr@') || e.startsWith('hrinfo@') || d.includes('hr') || d.includes('human resource') || dp.includes('hr')) return 'HR'
     if (d.includes('manager') || d.includes('director') || d.includes('lead') || e.startsWith('chaitanya@')) return 'Manager'
     return 'Employee'
   }
@@ -192,26 +192,29 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setEmployee(null)
         setLoading(false)
       } else {
-        fetchProfile(session.user.id)
-          .then((p) => {
-            if (
-              p.user?.status === 'Blocked' ||
-              p.user?.status === 'Terminated' ||
-              p.user?.status === 'Inactive' ||
-              p.employee?.status === 'Terminated'
-            ) {
-              supabase.auth.signOut()
-              setState(null)
-              setEmployee(null)
-            } else {
-              setState(p.user)
-              setEmployee(p.employee)
-            }
-          })
-          .catch(() => {})
-          .finally(() => {
-            setLoading(false)
-          })
+        // Run outside the callback: Supabase calls made inside it can deadlock sign-in
+        setTimeout(() => {
+          fetchProfile(session.user.id)
+            .then((p) => {
+              if (
+                p.user?.status === 'Blocked' ||
+                p.user?.status === 'Terminated' ||
+                p.user?.status === 'Inactive' ||
+                p.employee?.status === 'Terminated'
+              ) {
+                supabase.auth.signOut()
+                setState(null)
+                setEmployee(null)
+              } else {
+                setState(p.user)
+                setEmployee(p.employee)
+              }
+            })
+            .catch(() => {})
+            .finally(() => {
+              setLoading(false)
+            })
+        }, 0)
       }
     })
     return () => {
@@ -270,7 +273,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const emailLower = (state?.email || employee?.email || '').toLowerCase().trim()
   const role = state?.role?.name ?? null
   const isAdmin = isAdminRole(role) || role === 'Admin' || emailLower === 'ceo@nygenx.com' || emailLower === 'ceo@oklut.com' || emailLower.startsWith('admin@') || emailLower === 'nygenx@nygenx.com' || emailLower === 'manogna@nygenx.com'
-  const isHR = role === 'HR' || emailLower === 'hr@nygenx.com' || emailLower === 'hr@oklut.com' || emailLower.startsWith('hr@') || emailLower.startsWith('hrinfo@') || emailLower.includes('hr')
+  const isHR = role === 'HR' || emailLower === 'hr@nygenx.com' || emailLower === 'hr@oklut.com' || emailLower.startsWith('hr@') || emailLower.startsWith('hrinfo@')
   const isManager = isManagerRole(role) || isAdmin || isHR || emailLower.startsWith('chaitanya@')
 
   return (
