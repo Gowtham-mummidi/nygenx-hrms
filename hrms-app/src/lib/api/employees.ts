@@ -159,11 +159,11 @@ async function nextEmployeeCode(departmentId?: string) {
 }
 
 // Creates the login without any database function. The separate client keeps HR signed in.
-async function signUpEmployee(employeeId: string, email: string, password: string) {
+async function signUpEmployee(employeeId: string, email: string, password: string, name: string) {
   const client = createClient(import.meta.env.VITE_SUPABASE_URL, import.meta.env.VITE_SUPABASE_ANON_KEY, {
     auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false, storageKey: 'nyg-signup' },
   })
-  const { data, error } = await client.auth.signUp({ email, password })
+  const { data, error } = await client.auth.signUp({ email, password, options: { data: { name } } })
   if (error) throw new Error(error.message)
   if (!data.user?.identities?.length) throw new Error('A login already exists for this email')
   const { error: linkErr } = await supabase.from('employees').update({ user_id: data.user.id }).eq('id', employeeId)
@@ -256,7 +256,7 @@ export async function createEmployee(input: EmployeeInput): Promise<Employee> {
     })
     if (rpcErr) {
       try {
-        await signUpEmployee(createdEmp.id, createdEmp.email, password)
+        await signUpEmployee(createdEmp.id, createdEmp.email, password, `${createdEmp.first_name} ${createdEmp.last_name}`)
       } catch (e) {
         // Undo the insert so HR can fix the problem and submit again
         await supabase.from('employees').delete().eq('id', createdEmp.id)
