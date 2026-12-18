@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Loader2, User, PhoneCall, Home, MapPin, Briefcase, DollarSign, CheckSquare, Square } from 'lucide-react'
+import { Loader2,User, PhoneCall, Home, MapPin, Briefcase, DollarSign, CheckSquare, Square, Eye, EyeOff } from 'lucide-react'
 import {
   Dialog,
   DialogContent,
@@ -45,7 +45,7 @@ export function EmployeeFormDialog({ open, onOpenChange, employee, initialValues
   const { data: allEmployees = [] } = useEmployees()
   const createEmployee = useCreateEmployee()
   const updateEmployee = useUpdateEmployee(employee?.id ?? '')
-
+const [showPassword, setShowPassword] = useState(false)
   const [sameAsCurrent, setSameAsCurrent] = useState(false)
 
   const [form, setForm] = useState({
@@ -764,30 +764,57 @@ export function EmployeeFormDialog({ open, onOpenChange, employee, initialValues
             </div>
           )}
 
-          {/* 7. Portal Login Credentials (Mandatory for new employee) */}
-          <div className="space-y-4 rounded-lg border border-sky-200 bg-sky-50/30 p-4">
-            <h3 className="text-sm font-semibold flex items-center gap-2 text-sky-950">
-              <User className="h-4 w-4 text-sky-600" /> Portal Login Credentials
-            </h3>
-            <div className="space-y-2">
-              <Label htmlFor="emp_password">
-                {employee ? 'Reset Portal Password (optional)' : 'Portal Login Password'} <span className="text-destructive">*</span>
-              </Label>
-              <Input
-                id="emp_password"
-                type="password"
-                value={form.password}
-                onChange={(e) => set('password', e.target.value)}
-                placeholder={employee ? 'Leave blank to keep existing password' : 'Enter portal login password (min. 6 characters, e.g. Krishna8*)'}
-                required={!employee}
-              />
-              <p className="text-xs text-muted-foreground">
-                {employee
-                  ? 'Enter a new password if you wish to reset this employee’s portal login credentials.'
-                  : 'Mandatory: The employee will use their email address and this password to log into the HRMS portal.'}
-              </p>
-            </div>
-          </div>
+          
+{/* 7. Portal Login Credentials (Mandatory for new employee) */}
+<div className="space-y-4 rounded-lg border border-sky-200 bg-sky-50/30 p-4">
+  <h3 className="text-sm font-semibold flex items-center gap-2 text-sky-950">
+    <User className="h-4 w-4 text-sky-600" />
+    Portal Login Credentials
+  </h3>
+
+  <div className="space-y-2">
+    <Label htmlFor="emp_password">
+      {employee ? 'Reset Portal Password (optional)' : 'Portal Login Password'}
+      <span className="text-destructive">*</span>
+    </Label>
+
+    <div className="relative">
+      <Input
+        id="emp_password"
+        type={showPassword ? 'text' : 'password'}
+        value={form.password}
+        onChange={(e) => set('password', e.target.value)}
+        placeholder={
+          employee
+            ? 'Leave blank to keep existing password'
+            : 'Enter portal login password (min. 6 characters)'
+        }
+        required={!employee}
+        className="pr-10"
+      />
+
+      <button
+        type="button"
+        onClick={() => setShowPassword(!showPassword)}
+        className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+        aria-label={showPassword ? 'Hide password' : 'Show password'}
+      >
+        {showPassword ? (
+          <EyeOff className="h-4 w-4" />
+        ) : (
+          <Eye className="h-4 w-4" />
+        )}
+      </button>
+    </div>
+
+    <p className="text-xs text-muted-foreground">
+      {employee
+        ? 'Enter a new password if you wish to reset this employee’s portal login credentials.'
+        : 'Mandatory: The employee will use their email address and this password to log into the HRMS portal.'}
+    </p>
+  </div>
+</div>
+
 
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
@@ -803,4 +830,3 @@ export function EmployeeFormDialog({ open, onOpenChange, employee, initialValues
     </Dialog>
   )
 }
-
