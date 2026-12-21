@@ -2,6 +2,97 @@ import { supabase } from '@/lib/supabase'
 
 export type TrackType = 'IT' | 'NON_IT'
 
+/**
+ * Determines whether an employee belongs to the IT or Non-IT category.
+ *
+ * The department is checked first. Designation and role are used as
+ * fallbacks when the department value does not identify a category.
+ * Returns null when the available employee details are inconclusive.
+ */
+
+type EmployeeCategoryValue =
+  | string
+  | { name?: string | null }
+  | null
+  | undefined;
+
+/**
+ * Determines whether an employee belongs to the IT or Non-IT category.
+ * Supports both plain strings and joined department/designation objects.
+ */
+export function getEmployeeCategory(employee: {
+  department?: EmployeeCategoryValue;
+  designation?: EmployeeCategoryValue;
+  role?: EmployeeCategoryValue;
+}): TrackType | null {
+  const getValue = (value: EmployeeCategoryValue): string => {
+    if (typeof value === 'string') {
+      return value.trim().toLowerCase();
+    }
+
+    if (value && typeof value === 'object') {
+      return (value.name ?? '').trim().toLowerCase();
+    }
+
+    return '';
+  };
+
+  const values = [
+    getValue(employee.department),
+    getValue(employee.designation),
+    getValue(employee.role),
+  ].filter(Boolean);
+
+  // Check Non-IT first to avoid accidental IT classification.
+  if (values.some((value) => /non[\s_-]*it/.test(value))) {
+    return 'NON_IT';
+  }
+
+  if (
+    values.some(
+      (value) =>
+        value === 'it' ||
+        /\bit\b/.test(value) ||
+        value.includes('information technology') ||
+        value.includes('software') ||
+        value.includes('technology')
+    )
+  ) {
+    return 'IT';
+  }
+
+  return null;
+}
+// export function getEmployeeCategory(employee: {
+//   department?: string | null
+//   designation?: string | null
+//   role?: string | null
+// }): TrackType | null {
+//   const values = [employee.department, employee.designation, employee.role]
+//     .filter((value): value is string => typeof value === 'string' && value.trim().length > 0)
+//     .map((value) => value.trim().toLowerCase())
+
+//   // Check Non-IT first so it is not accidentally classified as IT.
+//   if (values.some((value) => /non[\s_-]*it/.test(value))) {
+//     return 'NON_IT'
+//   }
+
+//   if (
+//     values.some(
+//       (value) =>
+//         value === 'it' ||
+//         /\bit\b/.test(value) ||
+//         value.includes('information technology') ||
+//         value.includes('software') ||
+//         value.includes('technology')
+//     )
+//   ) {
+//     return 'IT'
+//   }
+
+//   return null
+// }
+
 export interface AssessmentItem {
   id: number
   successFactor: string
