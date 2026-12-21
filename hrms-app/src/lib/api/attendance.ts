@@ -464,7 +464,7 @@ export async function fetchLeaveRequests(options?: { status?: string; employeeId
   try {
     let query = supabase
       .from('leave_requests')
-      .select('*, employee:employees(first_name, last_name, employee_code, department_id, department:departments!department_id(name)), leave_type:leave_types(*)')
+      .select('*, employee:employees!employee_id(first_name, last_name, employee_code, department_id, department:departments!department_id(name)), leave_type:leave_types(*)')
       .order('applied_at', { ascending: false })
     if (options?.status && options.status !== 'all') query = query.eq('status', options.status)
     if (options?.employeeId) query = query.eq('employee_id', options.employeeId)
@@ -577,7 +577,7 @@ export async function applyLeave(input: {
   const attempt = await supabase
     .from('leave_requests')
     .insert(payload)
-    .select('*, employee:employees(first_name, last_name, employee_code, department_id, department:departments!department_id(name)), leave_type:leave_types(*)')
+    .select('*, employee:employees!employee_id(first_name, last_name, employee_code, department_id, department:departments!department_id(name)), leave_type:leave_types(*)')
     .single()
 
   if (attempt.error && (attempt.error.message?.includes('is_half_day') || attempt.error.code === '42703')) {
@@ -586,7 +586,7 @@ export async function applyLeave(input: {
     const retry = await supabase
       .from('leave_requests')
       .insert(payload)
-      .select('*, employee:employees(first_name, last_name, employee_code, department_id, department:departments!department_id(name)), leave_type:leave_types(*)')
+      .select('*, employee:employees!employee_id(first_name, last_name, employee_code, department_id, department:departments!department_id(name)), leave_type:leave_types(*)')
       .single()
     data = retry.data
     error = retry.error
@@ -598,8 +598,8 @@ export async function applyLeave(input: {
   if (error) throw error
 
   // Notify admins and HRs for pending requests:
-  // - When an employee applies: visible ONLY to HR's and Admin portal (never to regular employees)
-  // - When an HR applies: visible ONLY to Admin portal
+  // - Employee applies: manager, HR, CEO/Admin
+  // - HR applies: manager, CEO/Admin
   if (finalStatus === 'pending' && data) {
     try {
       let isApplicantHR = Boolean(input.isHr)
@@ -637,13 +637,24 @@ export async function applyLeave(input: {
         }
       }
 
-      // If HR applied: target only Admin. If Employee applied: target Admin and HR.
-      const targetRoleNames = isApplicantHR ? ['Admin'] : ['Admin', 'HR']
+      // HR applied: CEO/Admin + their manager. Employee applied: also HR.
+      const targetRoleNames = isApplicantHR ? ['Admin', 'CEO'] : ['Admin', 'CEO', 'HR']
 
-      const { data: recipients } = await supabase
+      const { data: roleRecipients } = await supabase
         .from('users')
         .select('id, role:roles!inner(name)')
         .in('role.name', targetRoleNames)
+
+      const recipients = [...(roleRecipients ?? [])] as { id: string }[]
+
+      // The applicant's reporting manager
+      if (validEmpId) {
+        const { data: empRow } = await supabase.from('employees').select('manager_id').eq('id', validEmpId).maybeSingle()
+        if (empRow?.manager_id) {
+          const { data: mgrUser } = await supabase.from('users').select('id').eq('employee_id', empRow.manager_id).maybeSingle()
+          if (mgrUser && !recipients.some((r) => r.id === mgrUser.id)) recipients.push(mgrUser)
+        }
+      }
 
       const empData = (data as any)?.employee
       const empName = empData
@@ -671,20 +682,46 @@ export async function applyLeave(input: {
 
 export async function reviewLeave(id: string, status: 'approved' | 'rejected', adminComment?: string) {
   const { data: sessionData } = await supabase.auth.getSession()
-  const reviewerId = sessionData.session?.user.id ?? null
+  // reviewed_by points to public.users or public.employees depending on how the
+  // database was created, so try each possible id and finally leave it empty
+  const authUser = sessionData.session?.user
+  const candidates: (string | null)[] = []
+  if (authUser) {
+    const email = authUser.email?.toLowerCase()
+    const { data: emp } = await supabase
+      .from('employees')
+      .select('id')
+      .or(`user_id.eq.${authUser.id}${email ? `,email.eq.${email}` : ''}`)
+      .limit(1)
+      .maybeSingle()
+    if (emp?.id) candidates.push(emp.id)
+    if (email) {
+      const { data: usr } = await supabase.from('users').select('id').eq('email', email).maybeSingle()
+      if (usr?.id) candidates.push(usr.id)
+    }
+    candidates.push(authUser.id)
+  }
+  candidates.push(null)
 
-  const { data, error } = await supabase
-    .from('leave_requests')
-    .update({
-      status,
-      admin_comment: adminComment ?? null,
-      reviewed_by: reviewerId,
-      reviewed_at: new Date().toISOString(),
-      updated_at: new Date().toISOString(),
-    })
-    .eq('id', id)
-    .select('*, employee:employees(first_name, last_name, employee_code, department_id, department:departments!department_id(name)), leave_type:leave_types(*)')
-    .single()
+  let data: any = null
+  let error: any = null
+  for (const reviewerId of candidates) {
+    const res = await supabase
+      .from('leave_requests')
+      .update({
+        status,
+        admin_comment: adminComment ?? null,
+        reviewed_by: reviewerId,
+        reviewed_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', id)
+      .select('*, employee:employees!employee_id(first_name, last_name, employee_code, department_id, department:departments!department_id(name)), leave_type:leave_types(*)')
+      .single()
+    data = res.data
+    error = res.error
+    if (!error || !String(error.message).includes('reviewed_by')) break
+  }
 
   if (error) throw error
 
