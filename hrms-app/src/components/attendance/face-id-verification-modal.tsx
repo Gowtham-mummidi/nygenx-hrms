@@ -32,10 +32,10 @@ import {
   saveFaceIdConsent,
   evaluateFaceQuality,
   evaluateLiveness,
-  extractBiometricSignature,
   playBiometricAudio,
   type FaceVerificationResult,
 } from '@/lib/face-biometrics'
+import { getAveragedDescriptor, getFaceDescriptor } from '@/lib/face-recognition'
 import {
   getFaceCredential,
   registerFaceCredential,
@@ -347,17 +347,17 @@ export function FaceIdVerificationModal({
           return
         }
 
-        // Extract 128-D biometric signature
-        const sig = extractBiometricSignature(videoElement)
-        if (!sig || sig.biometricVector.length === 0) {
+        // Real face embedding: 128 numbers from a trained model, averaged over a few frames
+        const enrol = await getAveragedDescriptor(videoElement)
+        if (!enrol.descriptor) {
           setScanState('mismatched')
-          setStatusMessage('Failed to extract biometric facial features. Please try again.')
+          setStatusMessage(enrol.reason || 'Could not read your face. Please try again.')
           if (soundEnabled) playBiometricAudio('fail')
           return
         }
 
         // Register template encrypted with AES-GCM 256-bit
-        const regRes = await registerFaceCredential(employee.id, sig.biometricVector)
+        const regRes = await registerFaceCredential(employee.id, enrol.descriptor)
         if (regRes.success && regRes.credential) {
           setCredential(regRes.credential)
           setScanState('matched')
@@ -427,17 +427,17 @@ export function FaceIdVerificationModal({
           return
         }
 
-        // 3. Extract Live 128-D Embedding
-        const liveSig = extractBiometricSignature(videoElement)
-        if (!liveSig) {
+        // 3. Read the live face with the recognition model
+        const live = await getFaceDescriptor(videoElement)
+        if (!live.descriptor) {
           setScanState('mismatched')
-          setStatusMessage('Could not extract biometric features.')
+          setStatusMessage(live.reason || 'Could not read your face. Please try again.')
           if (soundEnabled) playBiometricAudio('fail')
           return
         }
 
-        // 4. Verify against encrypted database template
-        const ver = await verifyFaceCredential(employee.id, liveSig.biometricVector)
+        // 4. Compare with this employee's own saved face only
+        const ver = await verifyFaceCredential(employee.id, live.descriptor)
 
         if (ver.verified) {
           // SUCCESS!

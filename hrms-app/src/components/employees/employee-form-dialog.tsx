@@ -396,7 +396,7 @@ const [showPassword, setShowPassword] = useState(false)
           <DialogDescription>
             {employee
               ? 'Update the employee ID, personal details, contact info, and employment information.'
-              : 'Fill in the details below. You can enter a custom Employee ID (e.g. OKL-ENG-2026-001 or EMP-001) or leave it blank to auto-generate. Email and Phone are mandatory unique identifiers.'}
+              : 'Fill in the details below. You can enter a custom Employee ID (e.g. NYG-ENG-001 or EMP-001) or leave it blank to auto-generate. Email and Phone are mandatory unique identifiers.'}
           </DialogDescription>
         </DialogHeader>
 
@@ -426,7 +426,7 @@ const [showPassword, setShowPassword] = useState(false)
                   id="emp_code_input"
                   value={form.employee_code}
                   onChange={(e) => set('employee_code', e.target.value)}
-                  placeholder="e.g. OKL-ENG-2026-001, EMP-001, OK-IND-001"
+                  placeholder="e.g. NYG-ENG-001, NYG-IND-001"
                   className="font-mono bg-white text-sm font-medium tracking-wide mt-1.5"
                 />
                 <p className="text-[11px] text-muted-foreground mt-1">

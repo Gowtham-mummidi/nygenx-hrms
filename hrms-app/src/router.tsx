@@ -11,6 +11,7 @@ import EmployeeDetailPage from '@/pages/employee-detail-page'
 import DepartmentsPage from '@/pages/departments-page'
 import AttendancePage from '@/pages/attendance-page'
 import LeavePage from '@/pages/leave-page'
+import AttendanceRegularizationPage from '@/pages/attendance-regularization-page'
 import PayrollPage from '@/pages/payroll-page'
 import DocumentsPage from '@/pages/documents-page'
 import TasksPage from '@/pages/tasks-page'
@@ -55,12 +56,9 @@ export const router = createBrowserRouter(
       <Route element={<ProtectedRoute />}>
         <Route element={<AppShell />}>
           <Route index element={<DashboardPage />} />
-          <Route path="employees" element={<EmployeesPage />} />
-          <Route path="employees/:id" element={<EmployeeDetailPage />} />
-          <Route path="departments" element={<DepartmentsPage />} />
           <Route path="attendance" element={<AttendancePage />} />
+          <Route path="attendance-regularization" element={<AttendanceRegularizationPage />} />
           <Route path="leave" element={<LeavePage />} />
-          <Route path="payroll" element={<PayrollPage />} />
           <Route path="payslips" element={<PayslipsPage />} />
           <Route path="documents" element={<DocumentsPage />} />
           <Route path="tasks" element={<TasksPage />} />
@@ -68,18 +66,27 @@ export const router = createBrowserRouter(
           <Route path="announcements" element={<AnnouncementsPage />} />
           <Route path="holidays" element={<HolidaysPage />} />
           <Route path="performance" element={<PerformancePage />} />
-          <Route path="recruitment" element={<RecruitmentPage />} />
-          <Route path="reports" element={<ReportsPage />} />
           <Route path="notifications" element={<NotificationsPage />} />
           <Route path="profile" element={<ProfilePage />} />
-          <Route path="settings" element={<SettingsPage />} />
           <Route path="insurance-enrollment" element={<InsuranceEnrollmentPage />} />
           <Route path="bank-details" element={<BankDetailsPage />} />
           <Route path="assets" element={<AssetsPage />} />
           <Route path="meeting-hall" element={<MeetingHallPage />} />
           <Route path="complaints" element={<ComplaintsPage />} />
-          <Route path="incentives" element={<IncentivesDashboardPage />} />
           <Route path="service-requests" element={<ServiceRequestsPage />} />
+
+          {/* HR, Admin, Manager and CEO only. Employees are redirected to the dashboard. */}
+          <Route element={<ProtectedRoute managerOnly />}>
+            <Route path="employees" element={<EmployeesPage />} />
+            <Route path="employees/:id" element={<EmployeeDetailPage />} />
+            <Route path="departments" element={<DepartmentsPage />} />
+            <Route path="payroll" element={<PayrollPage />} />
+            <Route path="recruitment" element={<RecruitmentPage />} />
+            <Route path="reports" element={<ReportsPage />} />
+            <Route path="incentives" element={<IncentivesDashboardPage />} />
+            <Route path="settings" element={<SettingsPage />} />
+          </Route>
+
           <Route path="tickets" element={<ServiceRequestsPage />} />
           <Route
             path="audit-logs"

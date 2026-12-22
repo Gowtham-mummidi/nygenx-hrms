@@ -1,10 +1,7 @@
 import { supabase } from '@/lib/supabase'
 import type { EmployeeFaceCredential } from '@/lib/database.types'
-import {
-  encryptBiometricVector,
-  decryptBiometricVector,
-  compareBiometricVectors,
-} from '@/lib/face-biometrics'
+import { encryptBiometricVector, decryptBiometricVector } from '@/lib/face-biometrics'
+import { FACE_MODEL_VERSION, compareDescriptors } from '@/lib/face-recognition'
 
 const LOCAL_CREDENTIALS_KEY = 'oklut_face_credentials_v4'
 const LOCAL_PINS_KEY = 'oklut_face_fallback_pins_v4'
@@ -74,6 +71,8 @@ export async function getFaceCredential(
 
     if (!error && data) {
       const cred = data as unknown as EmployeeFaceCredential
+      // Faces saved by the old brightness-based system cannot be trusted: ask for a new registration
+      if (cred.model_version !== FACE_MODEL_VERSION) return null
       // Check if lockout has expired
       if (cred.locked_until && new Date(cred.locked_until).getTime() <= Date.now()) {
         await unlockFaceCredential(employeeId)
@@ -90,7 +89,7 @@ export async function getFaceCredential(
   // 2. Check local encrypted cache
   const localMap = getLocalCredentials()
   const localCred = localMap[employeeId]
-  if (localCred) {
+  if (localCred && localCred.model_version === FACE_MODEL_VERSION) {
     if (localCred.locked_until && new Date(localCred.locked_until).getTime() <= Date.now()) {
       localCred.registration_status = 'registered'
       localCred.failed_attempts = 0
@@ -125,7 +124,7 @@ export async function registerFaceCredential(
       id: `face-cred-${employeeId}-${Date.now()}`,
       employee_id: employeeId,
       biometric_template: encryptedTemplate,
-      model_version: 'v4.0-gcm-128',
+      model_version: FACE_MODEL_VERSION,
       registration_status: 'registered',
       registered_at: now,
       last_verified_at: null,
@@ -151,7 +150,7 @@ export async function registerFaceCredential(
         {
           employee_id: employeeId,
           biometric_template: encryptedTemplate,
-          model_version: 'v4.0-gcm-128',
+          model_version: FACE_MODEL_VERSION,
           registration_status: 'registered',
           registered_at: now,
           failed_attempts: 0,
@@ -169,7 +168,7 @@ export async function registerFaceCredential(
         entity_name: 'employee_face_credentials',
         details: {
           employee_id: employeeId,
-          model_version: 'v4.0-gcm-128',
+          model_version: FACE_MODEL_VERSION,
           registered_at: now,
           security: 'AES-GCM-256',
         },
@@ -248,8 +247,18 @@ export async function verifyFaceCredential(
     }
   }
 
-  // Perform Pearson & Cosine vector similarity comparison
-  const matchResult = compareBiometricVectors(liveBiometricVector, storedVector, 60)
+  // A real 128-number face embedding is compared by distance. Anything else is re-registered.
+  if (storedVector.length !== 128) {
+    return {
+      verified: false,
+      confidence: 0,
+      locked: false,
+      remainingAttempts: 3 - credential.failed_attempts,
+      message: 'Your saved Face ID is out of date. Please register your face again.',
+    }
+  }
+  const face = compareDescriptors(liveBiometricVector, storedVector)
+  const matchResult = { isMatch: face.isMatch, overallScore: face.confidence }
 
   if (matchResult.isMatch) {
     await recordSuccessfulVerification(employeeId)
@@ -495,7 +504,7 @@ export async function fetchAllFaceCredentialStatuses(): Promise<FaceRegistryStat
   for (const [empId, cred] of Object.entries(localMap)) {
     results[empId] = {
       employeeId: empId,
-      status: cred.registration_status || 'registered',
+      status: cred.model_version === FACE_MODEL_VERSION ? cred.registration_status || 'registered' : 'not_registered',
       registeredAt: cred.registered_at,
       lastVerifiedAt: cred.last_verified_at,
       failedAttempts: cred.failed_attempts || 0,
@@ -514,7 +523,7 @@ export async function fetchAllFaceCredentialStatuses(): Promise<FaceRegistryStat
       for (const row of data as any[]) {
         results[row.employee_id] = {
           employeeId: row.employee_id,
-          status: row.registration_status || 'registered',
+          status: row.model_version === FACE_MODEL_VERSION ? row.registration_status || 'registered' : 'not_registered',
           registeredAt: row.registered_at,
           lastVerifiedAt: row.last_verified_at,
           failedAttempts: row.failed_attempts || 0,

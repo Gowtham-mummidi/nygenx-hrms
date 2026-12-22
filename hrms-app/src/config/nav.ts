@@ -4,6 +4,7 @@ import {
   Building2,
   Briefcase,
   ClipboardList,
+  ClipboardEdit,
   CalendarClock,
   Banknote,
   FolderOpen,
@@ -61,6 +62,7 @@ export const adminNav: NavSection[] = [
     items: [
       { title: 'Projects', to: '/projects', icon: FolderKanban },
       { title: 'Attendance', to: '/attendance', icon: ClipboardList },
+      { title: 'Regularization', to: '/attendance-regularization', icon: ClipboardEdit },
       { title: 'Leave', to: '/leave', icon: CalendarClock },
       { title: 'Payroll', to: '/payroll', icon: Banknote },
       { title: 'Tasks', to: '/tasks', icon: ListChecks },
@@ -101,6 +103,7 @@ export const employeeNav: NavSection[] = [
     items: [
       { title: 'My Projects', to: '/projects', icon: FolderKanban },
       { title: 'My Attendance', to: '/attendance', icon: ClipboardList },
+      { title: 'My Regularization', to: '/attendance-regularization', icon: ClipboardEdit },
       { title: 'My Leave', to: '/leave', icon: CalendarClock },
       { title: 'My Payslips', to: '/payslips', icon: Banknote },
       { title: 'My Bank Details', to: '/bank-details', icon: Landmark },
