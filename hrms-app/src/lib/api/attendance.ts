@@ -725,7 +725,7 @@ export async function reviewLeave(id: string, status: 'approved' | 'rejected', a
 
   if (error) throw error
 
-  // Note: Database trigger trg_leave_status_changed automatically updates leave_balances.used when status is approved
+  // Balances are worked out from approved requests in fetchLeaveBalances, so nothing to update here
   // Send notification to the applicant
   if (data?.employee_id) {
     try {
@@ -755,6 +755,29 @@ export async function cancelLeave(id: string) {
   return data as LeaveRequest
 }
 
+// "Used" is worked out from the approved leave requests themselves, so it is always right,
+// even when the database has no trigger that updates leave_balances.used.
+async function withUsedFromApprovedLeaves(employeeId: string, year: number, balances: LeaveBalance[]) {
+  const { data } = await supabase
+    .from('leave_requests')
+    .select('leave_type_id, start_date, end_date, days, status')
+    .eq('employee_id', employeeId)
+    .gte('start_date', `${year}-01-01`)
+    .lte('start_date', `${year}-12-31`)
+
+  const usedByType = new Map<string, number>()
+  ;(data ?? [])
+    .filter((l) => String(l.status ?? '').toLowerCase() === 'approved')
+    .forEach((l) => {
+      const days =
+        Number(l.days) ||
+        Math.round((new Date(l.end_date).getTime() - new Date(l.start_date).getTime()) / 86400000) + 1
+      usedByType.set(l.leave_type_id, (usedByType.get(l.leave_type_id) ?? 0) + days)
+    })
+
+  return balances.map((b) => ({ ...b, used: usedByType.get(b.leave_type_id) ?? 0 }))
+}
+
 export async function fetchLeaveBalances(employeeId: string, year: number): Promise<LeaveBalance[]> {
   try {
     const { data, error } = await supabase
@@ -764,7 +787,7 @@ export async function fetchLeaveBalances(employeeId: string, year: number): Prom
       .eq('year', year)
 
     if (!error && data && data.length > 0) {
-      return data as LeaveBalance[]
+      return await withUsedFromApprovedLeaves(employeeId, year, data as LeaveBalance[])
     }
 
     // Auto-allocate balances if none exist for this year
@@ -781,7 +804,7 @@ export async function fetchLeaveBalances(employeeId: string, year: number): Prom
         .from('leave_balances')
         .insert(inserts)
         .select('*, leave_type:leave_types(*)')
-      if (created) return created as LeaveBalance[]
+      if (created) return await withUsedFromApprovedLeaves(employeeId, year, created as LeaveBalance[])
     }
   } catch (err) {
     console.error('fetchLeaveBalances error:', err)

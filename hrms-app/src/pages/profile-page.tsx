@@ -20,7 +20,7 @@ import { supabase } from '@/lib/supabase'
 const RELATIONSHIPS = ['Father', 'Mother', 'Spouse', 'Guardian', 'Brother', 'Sister', 'Son', 'Daughter', 'Friend', 'Other']
 
 export default function ProfilePage() {
-  const { employee: contextEmployee, user } = useAuth()
+  const { employee: contextEmployee, user, isManager } = useAuth()
   const { data: employee } = useEmployee(contextEmployee?.id)
   const update = useUpdateEmployee(contextEmployee?.id ?? '')
 
@@ -28,6 +28,9 @@ export default function ProfilePage() {
   const [sameAsCurrent, setSameAsCurrent] = useState(false)
   const [form, setForm] = useState<Record<string, string>>({})
   const [busy, setBusy] = useState(false)
+  const [pwdOpen, setPwdOpen] = useState(false)
+  const [newPwd, setNewPwd] = useState('')
+  const [confirmPwd, setConfirmPwd] = useState('')
 
   const e = employee ?? contextEmployee
 
@@ -141,11 +144,17 @@ export default function ProfilePage() {
   }
 
   const changePassword = async () => {
+    if (!isManager) return toast.error('You do not have permission to change the password here')
+    if (newPwd.length < 8) return toast.error('Password must be at least 8 characters')
+    if (newPwd !== confirmPwd) return toast.error('The two passwords do not match')
     setBusy(true)
-    const { error } = await supabase.auth.updateUser({ password: '1234' })
+    const { error } = await supabase.auth.updateUser({ password: newPwd })
     setBusy(false)
-    if (error) toast.error(error.message)
-    else toast.success('Password reset to default')
+    if (error) return toast.error(error.message)
+    toast.success('Password changed')
+    setPwdOpen(false)
+    setNewPwd('')
+    setConfirmPwd('')
   }
 
   const curAddressStr = [
@@ -208,10 +217,12 @@ export default function ProfilePage() {
               )}
             </div>
             <p className="mt-4 text-xs text-muted-foreground">Account: {user?.email}</p>
-            <Button variant="outline" size="sm" className="mt-3" onClick={() => { setBusy(true); changePassword() }} disabled={busy}>
-              {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-              Reset password to default
-            </Button>
+            {/* HR, Admin, Manager and CEO only. Employees use "Forgot password" on the login page. */}
+            {isManager && (
+              <Button variant="outline" size="sm" className="mt-3" onClick={() => setPwdOpen(true)}>
+                Change password
+              </Button>
+            )}
           </CardContent>
         </Card>
 
@@ -288,6 +299,31 @@ export default function ProfilePage() {
           </CardContent>
         </Card>
       </div>
+
+      <Dialog open={pwdOpen} onOpenChange={setPwdOpen}>
+        <DialogContent className="max-w-sm">
+          <DialogHeader>
+            <DialogTitle>Change password</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-3">
+            <div className="space-y-1.5">
+              <Label>New password (at least 8 characters)</Label>
+              <Input type="password" value={newPwd} onChange={(ev) => setNewPwd(ev.target.value)} autoComplete="new-password" />
+            </div>
+            <div className="space-y-1.5">
+              <Label>Confirm new password</Label>
+              <Input type="password" value={confirmPwd} onChange={(ev) => setConfirmPwd(ev.target.value)} autoComplete="new-password" />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setPwdOpen(false)} disabled={busy}>Cancel</Button>
+            <Button onClick={changePassword} disabled={busy}>
+              {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              Save password
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={editOpen} onOpenChange={setEditOpen}>
         <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto">
