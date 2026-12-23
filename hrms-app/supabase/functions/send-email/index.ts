@@ -14,7 +14,7 @@ const SMTP_USER = Deno.env.get('SMTP_USER') || 'resend'
 const SMTP_PASS = Deno.env.get('SMTP_PASS') || ''
 const SMTP_FROM = Deno.env.get('SMTP_FROM') || 'onboarding@resend.dev'
 
-async function sendSmtpEmail({ to, subject, html, fromName = 'NYGENX Human Resources' }: { to: string; subject: string; html: string; fromName?: string }) {
+async function sendSmtpEmail({ to, subject, html, fromName = 'NYGENX Human Resources', replyTo }: { to: string; subject: string; html: string; fromName?: string; replyTo?: string }) {
   if (!SMTP_PASS) {
     throw new Error('SMTP_PASS secret is not configured in Supabase Edge Function secrets')
   }
@@ -82,6 +82,7 @@ async function sendSmtpEmail({ to, subject, html, fromName = 'NYGENX Human Resou
     const message = [
       `From: "${fromName}" <${SMTP_FROM}>`,
       `To: <${to}>`,
+      ...(replyTo ? [`Reply-To: <${replyTo.replace(/[\r\n<>]/g, '')}>`] : []),
       `Subject: ${subject}`,
       `MIME-Version: 1.0`,
       `Content-Type: text/html; charset=utf-8`,
@@ -111,7 +112,7 @@ serve(async (req) => {
   }
 
   try {
-    const { to, subject, html, fromName } = await req.json()
+    const { to, subject, html, fromName, replyTo } = await req.json()
 
     if (!to || !subject || !html) {
       return new Response(JSON.stringify({ error: 'Missing required parameters (to, subject, html)' }), {
@@ -120,7 +121,7 @@ serve(async (req) => {
       })
     }
 
-    const result = await sendSmtpEmail({ to, subject, html, fromName })
+    const result = await sendSmtpEmail({ to, subject, html, fromName, replyTo })
 
     return new Response(JSON.stringify({ success: true, result }), {
       headers: { ...corsHeaders, 'Content-Type': 'application/json' },

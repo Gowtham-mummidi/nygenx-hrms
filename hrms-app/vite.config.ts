@@ -14,7 +14,7 @@ function smtpDevPlugin(): Plugin {
     fromName: env.SMTP_FROM_NAME || process.env.SMTP_FROM_NAME || 'NYGENX Human Resources',
   }
 
-  function sendEmailTls({ to, subject, html }: { to: string; subject: string; html: string }) {
+  function sendEmailTls({ to, subject, html, replyTo }: { to: string; subject: string; html: string; replyTo?: string }) {
     if (!SMTP_CONFIG.pass) {
       return Promise.reject(new Error('SMTP_PASS is not configured in hrms-app/.env'))
     }
@@ -53,6 +53,7 @@ function smtpDevPlugin(): Plugin {
             const message = [
               `From: "${SMTP_CONFIG.fromName}" <${SMTP_CONFIG.from}>`,
               `To: <${to}>`,
+              ...(replyTo ? [`Reply-To: <${replyTo.replace(/[\r\n<>]/g, '')}>`] : []),
               `Subject: ${subject}`,
               `MIME-Version: 1.0`,
               `Content-Type: text/html; charset=utf-8`,
@@ -100,7 +101,7 @@ function smtpDevPlugin(): Plugin {
             req.on('data', (chunk) => { body += chunk })
             req.on('end', async () => {
               try {
-                const { to, subject, html, refId } = JSON.parse(body || '{}')
+                const { to, subject, html, refId, replyTo } = JSON.parse(body || '{}')
                 if (!to || !subject || !html) {
                   res.statusCode = 400
                   res.setHeader('Content-Type', 'application/json')
@@ -108,7 +109,7 @@ function smtpDevPlugin(): Plugin {
                   return
                 }
                 console.log(`[Vite-SMTP] Dispatching candidate email to: ${to} (Ref: ${refId || 'N/A'})...`)
-                await sendEmailTls({ to, subject, html })
+                await sendEmailTls({ to, subject, html, replyTo })
                 console.log(`✅ [Vite-SMTP] Candidate email delivered to ${to}`)
                 res.setHeader('Content-Type', 'application/json')
                 res.end(JSON.stringify({ success: true, message: `Email delivered to ${to}` }))
@@ -140,7 +141,7 @@ function smtpDevPlugin(): Plugin {
             const list = await res.json()
             if (Array.isArray(list) && list.length > 0) {
               for (const item of list) {
-                const { to, subject, html, refId } = item.details || {}
+                const { to, subject, html, refId, replyTo } = item.details || {}
                 if (!to || !subject || !html) continue
                 try {
                   // Mark in-progress first to prevent duplicate delivery
@@ -155,7 +156,7 @@ function smtpDevPlugin(): Plugin {
                     body: JSON.stringify({ action: 'EMAIL_IN_PROGRESS' })
                   })
                   console.log(`[Vite-SMTP Background] Delivering pending candidate email to: ${to} (Ref: ${refId || 'N/A'})...`)
-                  await sendEmailTls({ to, subject, html })
+                  await sendEmailTls({ to, subject, html, replyTo })
                   await fetch(`${supabaseUrl}/rest/v1/audit_logs?id=eq.${item.id}`, {
                     method: 'PATCH',
                     headers: {

@@ -3,9 +3,9 @@
  * Supports transactional emails for Candidates, Recruitment, and Workforce.
  */
 
+import { toast } from 'sonner'
 import { supabase } from '@/lib/supabase'
 import type { JobOpening } from '@/lib/database.types'
-import { INITIAL_EMPLOYEES } from '@/lib/seed-data'
 
 export interface CandidateApplicationEmailPayload {
   candidateName: string
@@ -44,7 +44,7 @@ export const DEFAULT_SENDER_NAME = 'NYGENX Human Resources'
  * Generate standard HTML template for candidate application confirmation
  */
 export function generateCandidateApplicationHtml(payload: CandidateApplicationEmailPayload): string {
-  const portalUrl = payload.candidatePortalUrl || DEFAULT_CANDIDATE_PORTAL_URL
+  const portalUrl = getEffectivePortalUrl(payload.candidatePortalUrl)
   const dobText = payload.dateOfBirth
     ? `${payload.dateOfBirth} (Format: YYYY-MM-DD / DDMMYYYY)`
     : 'Your Date of Birth (Format: DD/MM/YYYY or YYYY-MM-DD)'
@@ -456,45 +456,33 @@ export async function broadcastJobOpeningToEmployees(
     }
 
     // 1. Fetch all active employees with valid office email addresses
-    let employeeList: Array<{ email: string; name: string }> = []
+    let employeeList: Array<{ email: string; name: string; code: string }> = []
+    const oneYearAgo = new Date()
+    oneYearAgo.setFullYear(oneYearAgo.getFullYear() - 1)
 
     try {
       const { data, error } = await supabase
         .from('employees')
-        .select('id, first_name, last_name, email, status')
+        .select('id, first_name, last_name, email, status, joining_date, employee_code')
         .neq('status', 'Terminated')
 
       if (!error && Array.isArray(data) && data.length > 0) {
         employeeList = data
-          .filter((e) => e.email && e.email.includes('@'))
+          .filter((e) => e.email?.includes('@') && e.joining_date && new Date(e.joining_date) <= oneYearAgo)
           .map((e) => ({
             email: e.email.trim(),
             name: `${e.first_name || ''} ${e.last_name || ''}`.trim() || 'Team Member',
+            code: e.employee_code || e.id.slice(0, 6).toUpperCase(),
           }))
       }
     } catch (dbErr) {
       console.warn('[broadcastJobOpening] Error fetching employees from Supabase:', dbErr)
     }
 
-    // Fallback to INITIAL_EMPLOYEES if DB query returned nothing
-    if (employeeList.length === 0) {
-      employeeList = INITIAL_EMPLOYEES
-        .filter((e) => e.email && e.email.includes('@'))
-        .map((e) => ({
-          email: e.email.trim(),
-          name: `${e.first_name || ''} ${e.last_name || ''}`.trim() || 'Team Member',
-        }))
-    }
-
-    // Deduplicate emails
-    const uniqueMap = new Map<string, string>()
-    for (const emp of employeeList) {
-      if (!uniqueMap.has(emp.email.toLowerCase())) {
-        uniqueMap.set(emp.email.toLowerCase(), emp.name)
-      }
-    }
-
-    const recipients = Array.from(uniqueMap.entries()).map(([email, name]) => ({ email, name }))
+    // One entry per email address
+    const recipients = Array.from(
+      new Map(employeeList.map((e) => [e.email.toLowerCase(), e])).values()
+    )
 
     if (recipients.length === 0) {
       return {
@@ -502,11 +490,11 @@ export async function broadcastJobOpeningToEmployees(
         count: 0,
         jobCode,
         referralCode,
-        message: 'No employee office email addresses found to broadcast.',
+        message: 'No employees with at least 1 year of service and an email address were found.',
       }
     }
 
-    const hostOrigin = typeof window !== 'undefined' ? window.location.origin : 'http://localhost:5174'
+    const hostOrigin = getAppBaseUrl()
     const payload: JobOpeningBroadcastPayload = {
       jobId: job.id || 'job-new',
       title: job.title,
@@ -523,56 +511,23 @@ export async function broadcastJobOpeningToEmployees(
       portalUrl: `${hostOrigin}/recruitment`,
     }
 
-    const subject = `🚀 New Job Opening: ${job.title} | Job Code: ${jobCode} | Referral Code: ${referralCode}`
-
-    // 2. Dispatch email to each employee
+    // 2. Send one by one, each with a personal referral code
     let sentCount = 0
-    await Promise.allSettled(
-      recipients.map(async ({ email, name }) => {
-        const html = generateJobOpeningBroadcastHtml(payload, name)
-        try {
-          const res = await fetch('/api/send-email', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              to: email,
-              subject,
-              html,
-              refId: referralCode,
-            }),
-          })
-          if (res.ok) {
-            sentCount++
-          } else {
-            // Also invoke Supabase edge function if local endpoint returned error
-            await supabase.functions.invoke('send-email', {
-              body: {
-                to: email,
-                from: `${DEFAULT_SENDER_NAME} <${DEFAULT_SENDER_EMAIL}>`,
-                subject,
-                html,
-                refId: referralCode,
-              },
-            }).catch(() => {})
-            sentCount++
-          }
-        } catch {
-          // Fallback edge function
-          try {
-            await supabase.functions.invoke('send-email', {
-              body: {
-                to: email,
-                from: `${DEFAULT_SENDER_NAME} <${DEFAULT_SENDER_EMAIL}>`,
-                subject,
-                html,
-                refId: referralCode,
-              },
-            })
-            sentCount++
-          } catch {}
-        }
+    for (const { email, name, code } of recipients) {
+      const personalCode = `${referralCode}-${code}`
+      const subject = `🚀 New Job Opening: ${job.title} | Job Code: ${jobCode} | Referral Code: ${personalCode}`
+      const html = generateJobOpeningBroadcastHtml({ ...payload, referralCode: personalCode }, name)
+      const result = await dispatchCandidateAlertEmail({
+        to: email,
+        subject,
+        html,
+        refId: personalCode,
+        alertType: 'referral_invite',
       })
-    )
+      if (result.success) sentCount++
+      // Stay under the mail provider's rate limit
+      await new Promise((resolve) => setTimeout(resolve, 600))
+    }
 
     // 3. Record in audit_logs
     try {
@@ -593,11 +548,11 @@ export async function broadcastJobOpeningToEmployees(
     } catch {}
 
     return {
-      success: true,
-      count: recipients.length,
+      success: sentCount > 0,
+      count: sentCount,
       jobCode,
       referralCode,
-      message: `Broadcast email with Job Code ${jobCode} & Referral Code ${referralCode} sent to ${recipients.length} employees' office emails.`,
+      message: `Sent ${sentCount} of ${recipients.length} referral emails for ${jobCode}.`,
     }
   } catch (err: any) {
     console.error('[broadcastJobOpeningToEmployees] Fatal error:', err)
@@ -617,8 +572,25 @@ export async function broadcastJobOpeningToEmployees(
 // Offer Released, and Application Rejection)
 // ============================================================================
 
+export async function getRecruiterEmail(): Promise<string> {
+  const configured = import.meta.env.VITE_RECRUITER_EMAIL
+  if (configured) return configured
+  try {
+    const { data } = await supabase.auth.getUser()
+    if (data.user?.email) return data.user.email
+  } catch {}
+  return DEFAULT_SENDER_EMAIL
+}
+
+export function getAppBaseUrl(): string {
+  const configured = import.meta.env.VITE_APP_URL
+  const url = configured || (typeof window !== 'undefined' ? window.location.origin : '')
+  return url.replace(/\/+$/, '')
+}
+
 export function getEffectivePortalUrl(customUrl?: string): string {
   if (customUrl) return customUrl
+  if (getAppBaseUrl()) return `${getAppBaseUrl()}/candidate-portal`
   if (typeof window !== 'undefined' && window.location?.origin) {
     return `${window.location.origin}/candidate-portal`
   }
@@ -646,12 +618,14 @@ export async function dispatchCandidateAlertEmail({
     return { success: false, message: 'Invalid recipient email' }
   }
 
+  const replyTo = await getRecruiterEmail()
+
   // 1. Direct local dev server SMTP dispatch
   try {
     const res = await fetch('/api/send-email', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ to, subject, html, refId }),
+      body: JSON.stringify({ to, subject, html, refId, replyTo }),
     })
     if (res.ok) {
       const json = await res.json()
@@ -687,6 +661,7 @@ export async function dispatchCandidateAlertEmail({
         subject,
         html,
         refId,
+        replyTo,
         from: DEFAULT_SENDER_EMAIL,
         sent_at: new Date().toISOString(),
       },
@@ -695,18 +670,21 @@ export async function dispatchCandidateAlertEmail({
 
   // 3. Supabase Edge Function fallback
   try {
-    await supabase.functions.invoke('send-email', {
+    const { error } = await supabase.functions.invoke('send-email', {
       body: {
         to,
         from: `${DEFAULT_SENDER_NAME} <${DEFAULT_SENDER_EMAIL}>`,
         subject,
         html,
         refId,
+        replyTo,
       },
     })
+    if (!error) return { success: true, message: `Email delivered to ${to}` }
   } catch {}
 
-  return { success: true, message: `Email alert queued for ${to}` }
+  toast.error(`Email to ${to} was not sent. Check the SMTP settings and the terminal log.`)
+  return { success: false, message: `Email to ${to} was not sent` }
 }
 
 // ---------------------------------------------------------------------------
@@ -958,7 +936,11 @@ export function generateInterviewScheduledHtml(payload: InterviewScheduledAlertP
 
 export async function sendInterviewScheduledAlertEmail(payload: InterviewScheduledAlertPayload) {
   const subject = `📅 Interview Scheduled: ${payload.roundName} (${payload.jobTitle}) — NYGENX`
-  const html = generateInterviewScheduledHtml(payload)
+  const when = new Date(payload.scheduledAt)
+  const scheduledAt = Number.isNaN(when.getTime())
+    ? payload.scheduledAt
+    : `${when.toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Kolkata' })} IST`
+  const html = generateInterviewScheduledHtml({ ...payload, scheduledAt })
   return dispatchCandidateAlertEmail({
     to: payload.candidateEmail,
     subject,

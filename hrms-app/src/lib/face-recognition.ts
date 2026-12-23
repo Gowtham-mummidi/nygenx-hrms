@@ -16,14 +16,6 @@ function loadFaceApi(): Promise<FaceApi> {
   if (!loading) {
     loading = (async () => {
       const faceapi = await import('@vladmandic/face-api')
-      let ok = false
-      try {
-        ok = await faceapi.tf.setBackend('webgl')
-      } catch {
-        ok = false
-      }
-      if (!ok) await faceapi.tf.setBackend('cpu')
-      await faceapi.tf.ready()
 
       // Your own copy in public/models is used first. If it is missing, fetch the same model files
       // from the CDN so face recognition still works.

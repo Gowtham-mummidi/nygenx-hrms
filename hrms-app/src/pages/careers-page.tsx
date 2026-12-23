@@ -13,7 +13,7 @@ import type { JobOpening } from '@/lib/database.types'
 import { toast } from 'sonner'
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { Logo } from '@/components/ui/logo'
-import { sendCandidateApplicationEmail, DEFAULT_CANDIDATE_PORTAL_URL } from '@/lib/api/email'
+import { sendCandidateApplicationEmail } from '@/lib/api/email'
 
 export default function CareersPage() {
   const [jobs, setJobs] = useState<JobOpening[]>([])
@@ -26,6 +26,7 @@ export default function CareersPage() {
   const [email, setEmail] = useState('')
   const [phone, setPhone] = useState('')
   const [dob, setDob] = useState('')
+  const [referralCode, setReferralCode] = useState('')
   const [resumeUrl, setResumeUrl] = useState('')
   const [resumeName, setResumeName] = useState('')
   const [coverLetter, setCoverLetter] = useState('')
@@ -64,6 +65,8 @@ export default function CareersPage() {
       return
     }
     setIsSubmitting(true)
+    const referral = referralCode.trim().toUpperCase()
+    const referralTag = referral ? ` | Referral: ${referral}` : ''
 
     const refId = 'CAND-' + Math.random().toString(36).substring(2, 8).toUpperCase()
     const atsScore = Math.floor(Math.random() * 41) + 60
@@ -82,7 +85,7 @@ export default function CareersPage() {
       ats_score: atsScore,
       status: 'applied',
       stage: 'Applied',
-      source: `Careers Page (ATS: ${atsScore}) | Ref: ${refId}`,
+      source: `Careers Page (ATS: ${atsScore}) | Ref: ${refId}${referralTag}`,
       password: dob,
     }
 
@@ -97,7 +100,7 @@ export default function CareersPage() {
       cover_letter: coverLetter || null,
       status: 'applied',
       stage: 'Applied',
-      source: `Careers Page (ATS: ${atsScore}) | Ref: ${refId}`,
+      source: `Careers Page (ATS: ${atsScore}) | Ref: ${refId}${referralTag}`,
     }
 
     let { data: insertedData, error: insertErr } = await supabase.from('candidates').insert(fullCandidate).select().maybeSingle()
@@ -140,7 +143,6 @@ export default function CareersPage() {
       jobTitle: selectedJob.title,
       referenceId: refId,
       dateOfBirth: dob,
-      candidatePortalUrl: DEFAULT_CANDIDATE_PORTAL_URL,
     })
 
     setSubmittedSuccess({
@@ -423,6 +425,11 @@ export default function CareersPage() {
             </div>
             
             <div className="space-y-3">
+              <Label className="text-slate-700 font-medium">Referral Code (optional)</Label>
+              <Input value={referralCode} onChange={e => setReferralCode(e.target.value)} placeholder="REF-..." className="h-12 bg-slate-50 border-slate-200" />
+            </div>
+
+            <div className="space-y-3">
               <Label className="text-slate-700 font-medium">Resume / CV</Label>
               <div className="border-2 border-dashed border-slate-200 rounded-xl p-6 bg-slate-50 hover:bg-slate-100 transition-colors relative group cursor-pointer">
                 <Input type="file" accept=".pdf,.doc,.docx" className="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-10" onChange={e => {
@@ -501,7 +508,7 @@ export default function CareersPage() {
 
             <div className="pt-2 flex flex-col gap-2">
               <a
-                href={DEFAULT_CANDIDATE_PORTAL_URL}
+                href={`${window.location.origin}${import.meta.env.BASE_URL}candidate-portal`}
                 target="_blank"
                 rel="noreferrer"
                 className="w-full h-12 rounded-xl bg-sky-600 hover:bg-sky-700 text-white font-semibold flex items-center justify-center shadow-lg shadow-sky-100 transition-all text-sm"

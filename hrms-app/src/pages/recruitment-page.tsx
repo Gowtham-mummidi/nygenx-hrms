@@ -976,7 +976,7 @@ function CandidatesTab() {
 
         <div className="flex items-center gap-2">
           <a
-            href="#/candidate-portal"
+            href={`${import.meta.env.BASE_URL}candidate-portal`}
             target="_blank"
             rel="noreferrer"
             className="inline-flex items-center gap-1.5 text-xs font-medium px-3 py-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 transition-colors shadow-sm"
@@ -1057,6 +1057,7 @@ function CandidatesTab() {
                         </span>
                         <p className="text-[11px] text-muted-foreground">
                           {c.source ? c.source.split('(')[0].trim() : 'Website Application'}
+                                {c.source?.includes('Referral: ') && ` · ${c.source.split('Referral: ')[1]}`}
                         </p>
                         {(() => {
                           const docSub = getCandidateVerificationDocs(
