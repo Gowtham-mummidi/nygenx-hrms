@@ -272,7 +272,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const emailLower = (state?.email || employee?.email || '').toLowerCase().trim()
   const role = state?.role?.name ?? null
-  const isAdmin = isAdminRole(role) || role === 'Admin' || emailLower === 'ceo@nygenx.com' || emailLower === 'ceo@oklut.com' || emailLower.startsWith('admin@') || emailLower === 'nygenx@nygenx.com' || emailLower === 'manogna@nygenx.com'
+  const isCEO = role === 'CEO' || /(^|[-_])ceo([-_]|$)/i.test(employee?.employee_code ?? '')
+  const isAdmin = isAdminRole(role) || role === 'Admin' || isCEO || emailLower === 'ceo@nygenx.com' || emailLower === 'ceo@oklut.com' || emailLower.startsWith('admin@') || emailLower === 'nygenx@nygenx.com' || emailLower === 'manogna@nygenx.com'
   const isHR = role === 'HR' || emailLower === 'hr@nygenx.com' || emailLower === 'hr@oklut.com' || emailLower.startsWith('hr@') || emailLower.startsWith('hrinfo@')
   const isManager = isManagerRole(role) || isAdmin || isHR || emailLower.startsWith('chaitanya@')
 

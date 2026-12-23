@@ -5,10 +5,12 @@ import { PageSkeleton } from '@/components/shared/skeletons'
 
 interface ProtectedRouteProps {
   adminOnly?: boolean
+  /** Only HR, Admin, Manager and CEO. Employees are sent back to the dashboard. */
+  managerOnly?: boolean
   children?: ReactNode
 }
 
-export function ProtectedRoute({ adminOnly, children }: ProtectedRouteProps) {
+export function ProtectedRoute({ adminOnly, managerOnly, children }: ProtectedRouteProps) {
   const { user, loading, isManager } = useAuth()
   const location = useLocation()
 
@@ -24,7 +26,7 @@ export function ProtectedRoute({ adminOnly, children }: ProtectedRouteProps) {
     return <Navigate to="/login" state={{ from: location }} replace />
   }
 
-  if (adminOnly && !isManager) {
+  if ((adminOnly || managerOnly) && !isManager) {
     return <Navigate to="/" replace />
   }
 

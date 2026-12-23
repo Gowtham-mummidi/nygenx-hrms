@@ -240,12 +240,16 @@ function ScheduledMeetingsCard() {
 }
 
 function ManagerDashboard() {
+  const { employee } = useAuth()
   const { data: stats, isLoading } = useDashboardStats()
   const { data: pendingLeaves = [] } = useLeaveRequests({ status: 'pending' })
   const { data: employees = [] } = useEmployees()
 
   return (
     <div className="space-y-6">
+      {/* HR, managers and admins also check in and out with Face ID */}
+      {employee && <TodayAttendanceCard employeeId={employee.id} />}
+
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <StatCard title="Total Employees" value={stats?.totalEmployees ?? 0} icon={Users} loading={isLoading} subtitle={`${stats?.newJoiners30 ?? 0} joined in 30 days`} />
         <StatCard title="Present Today" value={stats?.presentToday ?? 0} icon={CalendarCheck} iconClassName="bg-success/10 text-success" loading={isLoading} subtitle={`${stats?.absentToday ?? 0} absent`} />
